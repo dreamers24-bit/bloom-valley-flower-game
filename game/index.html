@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bloom Valley — a flower-farming game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "Comic Sans MS", system-ui, sans-serif;
+    color: #3a2340;
+    min-height: 100vh;
+    transition: background 0.8s ease;
+    background: linear-gradient(180deg, #ffeef7 0%, #fdf6e3 55%, #e8f7e0 100%);
+  }
+  body.season-Spring { background: linear-gradient(180deg, #ffe3ef 0%, #fff7e0 55%, #e6f9df 100%); }
+  body.season-Summer { background: linear-gradient(180deg, #cdefff 0%, #fff3c4 55%, #dff5cf 100%); }
+  body.season-Autumn { background: linear-gradient(180deg, #ffe0bd 0%, #fdeeda 55%, #f3e2c7 100%); }
+  body.season-Winter { background: linear-gradient(180deg, #dbeafe 0%, #eef4ff 55%, #e8eef7 100%); }
+  #tint {
+    position: fixed; inset: 0; pointer-events: none; z-index: 5; transition: background 0.8s ease;
+  }
+  #tint.phase-Morning { background: rgba(255, 183, 77, 0.10); }
+  #tint.phase-Midday  { background: rgba(255, 255, 255, 0.0); }
+  #tint.phase-Dusk    { background: rgba(255, 112, 150, 0.13); }
+  #tint.phase-Night   { background: rgba(38, 42, 110, 0.22); }
+
+  header {
+    text-align: center; padding: 18px 10px 6px; position: relative; z-index: 6;
+  }
+  header h1 { font-size: 2.4rem; color: #b03060; text-shadow: 1px 2px 0 #ffd9e8; letter-spacing: 1px; }
+  header p.tagline { color: #7a4a63; font-style: italic; margin-top: 2px; }
+  #hud {
+    display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 12px auto 4px; max-width: 1100px; padding: 0 10px; position: relative; z-index: 6;
+  }
+  .hud-card {
+    background: rgba(255,255,255,0.88); border: 2px solid #f3b8d0; border-radius: 14px;
+    padding: 8px 16px; font-size: 1.05rem; font-weight: 600; box-shadow: 0 2px 6px rgba(176,48,96,0.12);
+  }
+  .hud-card small { display: block; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 1px; color: #a06a85; font-weight: 700; }
+  #goalBarWrap { width: 190px; height: 10px; background: #f6dbe7; border-radius: 6px; margin-top: 4px; overflow: hidden; }
+  #goalBar { height: 100%; background: linear-gradient(90deg, #ff7eb6, #b03060); width: 0%; transition: width 0.5s ease; }
+
+  main {
+    display: grid; grid-template-columns: minmax(430px, 1.35fr) minmax(330px, 1fr);
+    gap: 16px; max-width: 1180px; margin: 10px auto 30px; padding: 0 14px; position: relative; z-index: 6;
+  }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  section.panel {
+    background: rgba(255,255,255,0.9); border: 2px solid #f3b8d0; border-radius: 18px;
+    padding: 14px 16px; box-shadow: 0 3px 10px rgba(176,48,96,0.10); margin-bottom: 16px;
+  }
+  section.panel h2 { font-size: 1.2rem; color: #b03060; margin-bottom: 10px; }
+  section.panel h2 .sub { font-size: 0.8rem; color: #a06a85; font-weight: 400; }
+
+  /* Meadow */
+  #seasonNotice {
+    display: none; border: 2px dashed #e08a3c; background: #fff4e0; border-radius: 12px;
+    padding: 10px 14px; margin-bottom: 12px; font-size: 0.95rem;
+  }
+  #seasonNotice.show { display: block; }
+  #seasonNotice b { color: #b35c00; }
+  #meadow {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
+    background: linear-gradient(180deg, #bfe8a8, #93cf7d); border: 3px solid #6faf57;
+    border-radius: 14px; padding: 12px;
+  }
+  .plot {
+    background: linear-gradient(180deg, #a4713e, #8a5a30); border: 2px solid #6f4520; border-radius: 12px;
+    min-height: 118px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    cursor: pointer; color: #fff; text-align: center; padding: 6px 4px; position: relative;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+  }
+  .plot:hover { transform: translateY(-3px) scale(1.03); box-shadow: 0 6px 14px rgba(0,0,0,0.25); }
+  .plot.empty { background: linear-gradient(180deg, #bb8450, #9c6c3c); color: #ffe9c9; }
+  .plot.blooming { background: linear-gradient(180deg, #c98bb0, #a95f8c); border-color: #7e3c64; animation: glow 1.6s ease-in-out infinite; }
+  @keyframes glow { 0%,100% { box-shadow: 0 0 0 rgba(255,126,182,0.0);} 50% { box-shadow: 0 0 16px rgba(255,126,182,0.75);} }
+  .plot .big { font-size: 2.1rem; line-height: 1.1; }
+  .plot .fname { font-size: 0.78rem; font-weight: 700; text-shadow: 0 1px 2px rgba(0,0,0,0.4); }
+  .plot .fstat { font-size: 0.68rem; opacity: 0.95; }
+  .plot .badge { position: absolute; top: 4px; right: 6px; font-size: 0.95rem; }
+  .plot .drop { position: absolute; top: 4px; left: 6px; font-size: 0.95rem; }
+  .pips { font-size: 0.62rem; letter-spacing: 2px; color: #ffe27a; text-shadow: 0 1px 1px rgba(0,0,0,0.5); }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  button {
+    font-family: inherit; font-weight: 700; border: none; border-radius: 12px; cursor: pointer;
+    padding: 10px 16px; font-size: 0.95rem; transition: transform 0.1s ease, filter 0.1s ease;
+  }
+  button:hover { transform: translateY(-2px); filter: brightness(1.07); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+  .btn-day { background: #5b5bd6; color: #fff; }
+  .btn-summary { background: #ff7eb6; color: #fff; }
+  .btn-water { background: #38a3d1; color: #fff; }
+
+  /* Shop / cards */
+  .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .card {
+    border: 2px solid #ecc6d8; border-radius: 12px; padding: 8px 10px; background: #fff8fb; cursor: pointer;
+    transition: border-color 0.12s, background 0.12s, transform 0.12s;
+  }
+  .card:hover { transform: translateY(-2px); border-color: #ff7eb6; }
+  .card.selected { border-color: #b03060; background: #ffe3ef; box-shadow: 0 0 0 2px #ffb9d4; }
+  .card .cname { font-weight: 700; font-size: 0.95rem; }
+  .card .cinfo { font-size: 0.76rem; color: #7a4a63; }
+  .card .cprice { font-size: 0.85rem; font-weight: 700; color: #b8860b; }
+
+  .order {
+    border: 2px solid #ffe1a8; background: #fffaf0; border-radius: 12px; padding: 9px 12px; margin-bottom: 9px;
+  }
+  .order .who { font-weight: 700; }
+  .order .needs { font-size: 0.88rem; margin: 3px 0; }
+  .order .reward { font-size: 0.82rem; color: #b8860b; font-weight: 700; }
+  .order button { background: #f5a623; color: #fff; padding: 6px 12px; font-size: 0.85rem; margin-top: 5px; }
+  .have { color: #2e8b57; font-weight: 700; }
+  .lack { color: #c0392b; font-weight: 700; }
+
+  .inv-row, .up-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 4px; border-bottom: 1px dashed #ecc6d8; font-size: 0.92rem;
+  }
+  .inv-row button { background: #2e8b57; color: #fff; padding: 5px 11px; font-size: 0.8rem; }
+  .up-row button { background: #8e44ad; color: #fff; padding: 6px 12px; font-size: 0.82rem; }
+  .owned { color: #2e8b57; font-weight: 700; font-size: 0.85rem; }
+  .empty-note { font-size: 0.88rem; color: #a06a85; font-style: italic; }
+
+  #log { list-style: none; font-size: 0.88rem; }
+  #log li { padding: 4px 2px; border-bottom: 1px dotted #ecc6d8; }
+  #log li:first-child { font-weight: 700; color: #b03060; }
+
+  details.howto { background: rgba(255,255,255,0.9); border: 2px solid #f3b8d0; border-radius: 14px; padding: 10px 16px; max-width: 1180px; margin: 0 auto 14px; width: calc(100% - 28px); position: relative; z-index: 6; }
+  details.howto summary { cursor: pointer; font-weight: 700; color: #b03060; }
+  details.howto ul { margin: 8px 0 4px 20px; font-size: 0.92rem; line-height: 1.5; }
+
+  /* Modal */
+  #modalWrap {
+    display: none; position: fixed; inset: 0; background: rgba(46, 16, 40, 0.55); z-index: 50;
+    align-items: center; justify-content: center; padding: 16px;
+  }
+  #modalWrap.show { display: flex; }
+  #modal {
+    background: #fff8fb; border: 3px solid #ff7eb6; border-radius: 18px; max-width: 560px; width: 100%;
+    padding: 22px 26px; max-height: 88vh; overflow-y: auto; box-shadow: 0 12px 40px rgba(0,0,0,0.35);
+  }
+  #modal h2 { color: #b03060; margin-bottom: 10px; }
+  #modal table { width: 100%; border-collapse: collapse; font-size: 0.95rem; margin-bottom: 12px; }
+  #modal th, #modal td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #f3d3e2; }
+  #modal th { color: #a06a85; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.5px; }
+  #modal .totals { font-size: 1rem; line-height: 1.7; background: #fff0f6; border-radius: 10px; padding: 10px 14px; }
+  #banner {
+    display: none; position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 60;
+    background: #fff4e0; border: 3px solid #e08a3c; color: #7a4200; border-radius: 16px;
+    padding: 14px 22px; font-size: 1.15rem; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,0.3); text-align: center; max-width: 92vw;
+  }
+  #banner.show { display: block; }
+  footer { text-align: center; color: #a06a85; font-size: 0.82rem; padding-bottom: 22px; position: relative; z-index: 6; }
+</style>
+</head>
+<body class="season-Spring">
+<div id="tint" class="phase-Morning"></div>
+<div id="banner"></div>
+
+<header>
+  <h1>🌸 Bloom Valley 🌸</h1>
+  <p class="tagline">Grow flowers, fill bouquet orders, and keep the bees happy.</p>
+</header>
+
+<div id="hud">
+  <div class="hud-card"><small>Day</small><span id="hudDay">1</span></div>
+  <div class="hud-card"><small>Season</small><span id="hudSeason">🌸 Spring</span></div>
+  <div class="hud-card"><small>Sky</small><span id="hudPhase">🌅 Morning</span></div>
+  <div class="hud-card"><small>Coins</small>🪙 <span id="hudCoins">60</span></div>
+  <div class="hud-card"><small>Petal Points</small>🌸 <span id="hudPetals">0</span>
+    <div id="goalBarWrap"><div id="goalBar"></div></div>
+  </div>
+  <div class="hud-card"><small>Goal</small>🏆 <span id="hudGoal">Reach 40 Petal Points</span></div>
+</div>
+
+<details class="howto" id="howto">
+  <summary>❓ How to play</summary>
+  <ul>
+    <li><b>Plant:</b> pick a seed in the Seed Shop, then click an empty flower bed.</li>
+    <li><b>Water:</b> click a growing flower once a day — watered flowers grow overnight. Flowers grow <b>twice as fast in their favourite season</b> (marked ⭐).</li>
+    <li><b>Harvest:</b> click a flower in full bloom to pick it into your inventory.</li>
+    <li><b>Sell &amp; orders:</b> sell flowers from your inventory, or fill a customer's <b>bouquet order</b> for a bonus payout and Petal Points.</li>
+    <li><b>Seasons:</b> every 4 days the season changes. When it does, any planted flower that is <b>out of season is pulled</b> — harvest before the turn, and plant the new season's flowers!</li>
+    <li><b>Upgrades:</b> a 🐝 Beehive boosts growth, a ✨ Golden Watering Can waters every bed at once, and a 🌷 Bigger Meadow adds beds.</li>
+    <li><b>Goal:</b> earn <b>40 Petal Points</b> to become the Bloom Master of the valley.</li>
+  </ul>
+</details>
+
+<main>
+  <div>
+    <section class="panel">
+      <h2>🌼 The Meadow <span class="sub">— click a bed to plant, water or harvest</span></h2>
+      <div id="seasonNotice"></div>
+      <div id="meadow"></div>
+      <div class="controls">
+        <button class="btn-day" id="btnDay">🌙 Sleep → Next Day</button>
+        <button class="btn-water" id="btnWater">💧 Water All Beds</button>
+        <button class="btn-summary" id="btnSummary">🧺 Harvest Summary</button>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>📜 Valley Log</h2>
+      <ul id="log"></ul>
+    </section>
+  </div>
+
+  <div>
+    <section class="panel">
+      <h2>🌱 Seed Shop <span class="sub">— click a seed, then a bed</span></h2>
+      <div class="cards" id="shop"></div>
+    </section>
+    <section class="panel">
+      <h2>💐 Bouquet Orders <span class="sub">— bonus pay for full bouquets</span></h2>
+      <div id="orders"></div>
+    </section>
+    <section class="panel">
+      <h2>🧺 Flower Inventory</h2>
+      <div id="inventory"></div>
+    </section>
+    <section class="panel">
+      <h2>🛠️ Upgrades</h2>
+      <div id="upgrades"></div>
+    </section>
+  </div>
+</main>
+
+<footer>Bloom Valley — one self-contained HTML file. No downloads, no accounts, just flowers. 🌷</footer>
+
+<div id="modalWrap">
+  <div id="modal">
+    <h2>🧺 Harvest Summary</h2>
+    <div id="summaryBody"></div>
+    <div class="controls" style="justify-content:flex-end;">
+      <button class="btn-summary" id="btnCloseSummary">Back to the meadow</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ================= Bloom Valley — flower farming with bouquet orders & bees ================= */
+
+const FLOWERS = {
+  tulip:     { id: "tulip",     name: "Tulip",     emoji: "🌷", seedCost: 6,  sellPrice: 14, growDays: 2, season: "Spring" },
+  lavender:  { id: "lavender",  name: "Lavender",  emoji: "🪻", seedCost: 8,  sellPrice: 18, growDays: 3, season: "Spring" },
+  daisy:     { id: "daisy",     name: "Daisy",     emoji: "🌼", seedCost: 5,  sellPrice: 11, growDays: 2, season: "Summer" },
+  sunflower: { id: "sunflower", name: "Sunflower", emoji: "🌻", seedCost: 9,  sellPrice: 22, growDays: 3, season: "Summer" },
+  rose:      { id: "rose",      name: "Rose",      emoji: "🌹", seedCost: 10, sellPrice: 24, growDays: 3, season: "Autumn" },
+  orchid:    { id: "orchid",    name: "Orchid",    emoji: "🌺", seedCost: 14, sellPrice: 34, growDays: 4, season: "Winter" }
+};
+const FLOWER_IDS = Object.keys(FLOWERS);
+const SEASONS = [
+  { name: "Spring", emoji: "🌸" },
+  { name: "Summer", emoji: "☀️" },
+  { name: "Autumn", emoji: "🍂" },
+  { name: "Winter", emoji: "❄️" }
+];
+const DAYS_PER_SEASON = 4;
+const PHASES = [
+  { name: "Morning", emoji: "🌅" },
+  { name: "Midday", emoji: "☀️" },
+  { name: "Dusk", emoji: "🌇" },
+  { name: "Night", emoji: "🌙" }
+];
+const CUSTOMERS = ["Aunt Rosa", "Chef Mario", "Miss Lily", "Old Mr. Pine", "Baker Ana", "Professor Elm", "Sister Noor", "Captain Finn"];
+const PETAL_GOAL = 40;
+const BEE_CHANCE = 0.35;
+const UPGRADES = {
+  beehive:  { id: "beehive",  name: "Beehive",            emoji: "🐝", cost: 45, desc: "Each morning, bees may boost a growing flower's progress." },
+  goldencan:{ id: "goldencan",name: "Golden Watering Can", emoji: "✨", cost: 40, desc: "Water All Beds waters every thirsty flower at once." },
+  meadow:   { id: "meadow",   name: "Bigger Meadow",      emoji: "🌷", cost: 60, desc: "Adds 4 extra flower beds (8 → 12)." }
+};
+
+function seasonIndexOf(day) { return Math.floor((day - 1) / DAYS_PER_SEASON) % SEASONS.length; }
+function seasonOf(day) { return SEASONS[seasonIndexOf(day)].name; }
+function phaseOf(day) { return PHASES[(day - 1) % PHASES.length]; }
+
+function emptyPlot() { return null; }
+function newState() {
+  return {
+    coins: 60,
+    petalPoints: 0,
+    day: 1,
+    plots: Array.from({ length: 8 }, emptyPlot),
+    inventory: {},            // flowerId -> count
+    harvestStats: {},         // flowerId -> { harvested, soldDirect, coinsEarned }
+    ordersCompleted: 0,
+    orderCoinsEarned: 0,
+    totalCoinsEarned: 0,
+    orders: [],
+    upgrades: { beehive: false, goldencan: false, meadow: false },
+    selectedSeed: "tulip",
+    beeChance: BEE_CHANCE,
+    goalReached: false,
+    seasonNotice: null,       // { season, pulled: [names], planted: name|null }
+    log: []
+  };
+}
+let state = newState();
+
+function logMsg(msg) {
+  state.log.unshift(msg);
+  if (state.log.length > 7) state.log.length = 7;
+}
+function statFor(id) {
+  if (!state.harvestStats[id]) state.harvestStats[id] = { harvested: 0, soldDirect: 0, coinsEarned: 0 };
+  return state.harvestStats[id];
+}
+function invCount(id) { return state.inventory[id] || 0; }
+
+/* ---------- Orders ---------- */
+let orderSeq = 0;
+function makeOrder() {
+  const season = seasonOf(state.day);
+  const inSeason = FLOWER_IDS.filter(id => FLOWERS[id].season === season);
+  const others = FLOWER_IDS.filter(id => FLOWERS[id].season !== season);
+  const picks = [];
+  const first = inSeason[Math.floor(Math.random() * inSeason.length)];
+  picks.push(first);
+  const pool = Math.random() < 0.6 ? inSeason : FLOWER_IDS;
+  let second = pool[Math.floor(Math.random() * pool.length)];
+  if (second === first) second = others[Math.floor(Math.random() * others.length)];
+  if (second && second !== first) picks.push(second);
+  const items = {};
+  let value = 0, count = 0;
+  for (const id of picks) {
+    const qty = 1 + Math.floor(Math.random() * 2); // 1–2
+    items[id] = qty;
+    value += FLOWERS[id].sellPrice * qty;
+    count += qty;
+  }
+  orderSeq += 1;
+  return {
+    id: orderSeq,
+    customer: CUSTOMERS[Math.floor(Math.random() * CUSTOMERS.length)],
+    items,
+    reward: Math.round(value * 1.6),
+    petals: 3 + count
+  };
+}
+function ensureOrders() {
+  while (state.orders.length < 3) state.orders.push(makeOrder());
+}
+function canFulfill(order) {
+  return Object.entries(order.items).every(([id, qty]) => invCount(id) >= qty);
+}
+function fulfillOrder(orderId) {
+  const idx = state.orders.findIndex(o => o.id === orderId);
+  if (idx === -1) return false;
+  const order = state.orders[idx];
+  if (!canFulfill(order)) { logMsg("🧺 Not enough flowers in your inventory for that bouquet yet."); render(); return false; }
+  for (const [id, qty] of Object.entries(order.items)) {
+    state.inventory[id] -= qty;
+    statFor(id).coinsEarned += Math.round(FLOWERS[id].sellPrice * qty * 1.6);
+  }
+  state.coins += order.reward;
+  state.totalCoinsEarned += order.reward;
+  state.orderCoinsEarned += order.reward;
+  state.petalPoints += order.petals;
+  state.ordersCompleted += 1;
+  state.orders.splice(idx, 1);
+  ensureOrders();
+  logMsg(`💐 Bouquet delivered to ${order.customer}! +${order.reward} coins, +${order.petals} Petal Points.`);
+  checkGoal();
+  render();
+  return true;
+}
+
+/* ---------- Core actions ---------- */
+function selectSeed(id) { state.selectedSeed = id; render(); }
+
+function plant(plotIdx) {
+  const plot = state.plots[plotIdx];
+  if (plot) return false;
+  const f = FLOWERS[state.selectedSeed];
+  if (!f) { logMsg("🌱 Pick a seed in the shop first."); render(); return false; }
+  if (state.coins < f.seedCost) { logMsg(`🪙 Not enough coins for a ${f.name} seed (needs ${f.seedCost}).`); render(); return false; }
+  state.coins -= f.seedCost;
+  state.plots[plotIdx] = { flower: f.id, progress: 0, watered: false, beeBoosted: false };
+  logMsg(`🌱 Planted a ${f.name} seed (−${f.seedCost} coins). Water it so it grows overnight!`);
+  render();
+  return true;
+}
+
+function water(plotIdx) {
+  const plot = state.plots[plotIdx];
+  if (!plot || isBlooming(plot) || plot.watered) return false;
+  plot.watered = true;
+  logMsg(`💧 Watered the ${FLOWERS[plot.flower].name}.`);
+  render();
+  return true;
+}
+function waterAll() {
+  let n = 0;
+  for (const plot of state.plots) {
+    if (plot && !isBlooming(plot) && !plot.watered) { plot.watered = true; n += 1; }
+  }
+  if (n > 0) logMsg(state.upgrades.goldencan ? `✨ The Golden Can sparkles — watered ${n} bed(s) at once!` : `💧 Watered ${n} bed(s).`);
+  else logMsg("💧 Every growing flower is already watered today.");
+  render();
+  return n;
+}
+
+function isBlooming(plot) { return plot && plot.progress >= FLOWERS[plot.flower].growDays; }
+function stageOf(plot) {
+  const f = FLOWERS[plot.flower];
+  if (plot.progress >= f.growDays) return { emoji: f.emoji, label: "In bloom — click to harvest!" };
+  if (plot.progress === 0) return { emoji: "🌱", label: "Seedling" };
+  if (plot.progress < f.growDays - 1 || f.growDays <= 2) return { emoji: "🌿", label: "Sprouting" };
+  return { emoji: "🪴", label: "Budding" };
+}
+
+function harvest(plotIdx) {
+  const plot = state.plots[plotIdx];
+  if (!plot || !isBlooming(plot)) return false;
+  const f = FLOWERS[plot.flower];
+  state.inventory[plot.flower] = invCount(plot.flower) + 1;
+  const st = statFor(plot.flower);
+  st.harvested += 1;
+  const inSeason = f.season === seasonOf(state.day);
+  const petals = inSeason ? 3 : 2;
+  state.petalPoints += petals;
+  state.plots[plotIdx] = null;
+  logMsg(`✂️ Harvested a ${f.name} ${f.emoji} (+${petals} Petal Points${inSeason ? ", in-season bonus!" : ""}).`);
+  checkGoal();
+  render();
+  return true;
+}
+
+function sell(id, all) {
+  const n = invCount(id);
+  if (n <= 0) return false;
+  const qty = all ? n : 1;
+  const f = FLOWERS[id];
+  const gain = f.sellPrice * qty;
+  state.inventory[id] -= qty;
+  state.coins += gain;
+  state.totalCoinsEarned += gain;
+  const st = statFor(id);
+  st.soldDirect += qty;
+  st.coinsEarned += gain;
+  logMsg(`🪙 Sold ${qty} × ${f.name} for ${gain} coins.`);
+  render();
+  return true;
+}
+
+function buyUpgrade(id) {
+  const up = UPGRADES[id];
+  if (!up || state.upgrades[id]) return false;
+  if (state.coins < up.cost) { logMsg(`🪙 Not enough coins for the ${up.name} (needs ${up.cost}).`); render(); return false; }
+  state.coins -= up.cost;
+  state.upgrades[id] = true;
+  if (id === "meadow") {
+    for (let i = 0; i < 4; i++) state.plots.push(null);
+    logMsg("🌷 The meadow grows! 4 new flower beds dug (12 total).");
+  } else if (id === "beehive") {
+    logMsg("🐝 A beehive hums beside the meadow. Bees will boost growing flowers some mornings.");
+  } else {
+    logMsg("✨ The Golden Watering Can is yours — Water All Beds now works on every bed.");
+  }
+  render();
+  return true;
+}
+
+function checkGoal() {
+  if (!state.goalReached && state.petalPoints >= PETAL_GOAL) {
+    state.goalReached = true;
+    showBanner(`🏆 Bloom Master! You reached ${PETAL_GOAL} Petal Points — the valley is in full bloom! 🌸`);
+    logMsg("🏆 Goal reached: Bloom Master of Bloom Valley!");
+  }
+}
+
+/* ---------- Day / season turn ---------- */
+function nextDay() {
+  const oldSeason = seasonOf(state.day);
+  // 1) Overnight growth for watered flowers (in-season flowers thrive: +1 extra)
+  for (const plot of state.plots) {
+    if (!plot) continue;
+    plot.beeBoosted = false;
+    if (plot.watered && !isBlooming(plot)) {
+      const f = FLOWERS[plot.flower];
+      let gain = 1;
+      if (f.season === oldSeason) gain += 1; // thriving in its season
+      plot.progress = Math.min(f.growDays, plot.progress + gain);
+    }
+    plot.watered = false;
+  }
+  // 2) Bees at dawn
+  if (state.upgrades.beehive) {
+    for (const plot of state.plots) {
+      if (plot && !isBlooming(plot) && Math.random() < state.beeChance) {
+        const f = FLOWERS[plot.flower];
+        plot.progress = Math.min(f.growDays, plot.progress + 1);
+        plot.beeBoosted = true;
+        logMsg(`🐝 Bees visited the ${f.name} overnight — it grew faster!`);
+      }
+    }
+  }
+  // 3) Advance the day; handle season change
+  state.day += 1;
+  const newSeason = seasonOf(state.day);
+  state.seasonNotice = null;
+  if (newSeason !== oldSeason) {
+    const pulled = [];
+    state.plots = state.plots.map(plot => {
+      if (plot && FLOWERS[plot.flower].season !== newSeason) {
+        pulled.push(FLOWERS[plot.flower].name);
+        return null;
+      }
+      return plot;
+    });
+    state.seasonNotice = { season: newSeason, pulled, planted: null };
+    showBanner(`${SEASONS[seasonIndexOf(state.day)].emoji} ${newSeason} has arrived in Bloom Valley!`);
+    if (pulled.length > 0) logMsg(`🍂 Season change: pulled out-of-season ${pulled.join(", ")} — plant ${newSeason} flowers instead!`);
+    else logMsg(`${SEASONS[seasonIndexOf(state.day)].emoji} ${newSeason} has arrived — everything planted is in season.`);
+    ensureOrders();
+  } else {
+    logMsg(`☀️ Day ${state.day} dawns in ${newSeason}. Water your flowers!`);
+  }
+  render();
+}
+
+function onPlotClick(idx) {
+  const plot = state.plots[idx];
+  if (!plot) { plant(idx); return; }
+  if (isBlooming(plot)) { harvest(idx); return; }
+  if (state.upgrades.goldencan && !plot.watered) { waterAll(); return; }
+  water(idx);
+}
+
+/* ---------- Rendering ---------- */
+const $ = id => document.getElementById(id);
+let bannerTimer = null;
+function showBanner(text) {
+  const b = $("banner");
+  b.textContent = text;
+  b.classList.add("show");
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => b.classList.remove("show"), 4200);
+}
+
+function render() {
+  const season = seasonOf(state.day);
+  const sEmoji = SEASONS[seasonIndexOf(state.day)].emoji;
+  const phase = phaseOf(state.day);
+  document.body.className = "season-" + season;
+  $("tint").className = "phase-" + phase.name;
+  $("hudDay").textContent = state.day;
+  $("hudSeason").textContent = `${sEmoji} ${season}`;
+  $("hudPhase").textContent = `${phase.emoji} ${phase.name}`;
+  $("hudCoins").textContent = state.coins;
+  $("hudPetals").textContent = state.petalPoints;
+  $("goalBar").style.width = Math.min(100, Math.round(state.petalPoints / PETAL_GOAL * 100)) + "%";
+  $("hudGoal").textContent = state.goalReached ? "Bloom Master! 🏆" : `Reach ${PETAL_GOAL} Petal Points (${state.petalPoints}/${PETAL_GOAL})`;
+
+  // Season notice
+  const notice = $("seasonNotice");
+  if (state.seasonNotice) {
+    const n = state.seasonNotice;
+    let html = `<b>${SEASONS.find(s => s.name === n.season).emoji} ${n.season} is here!</b> `;
+    if (n.pulled.length > 0) html += `Out-of-season flowers were pulled: <b>${n.pulled.join(", ")}</b>. `;
+    else html += `Nothing had to be pulled. `;
+    if (n.planted) html += `Replacement planted: <b>${n.planted}</b> 🌱 — right for the new season.`;
+    else html += `Plant ${n.season} flowers to fill the empty beds.`;
+    notice.innerHTML = html;
+    notice.classList.add("show");
+  } else {
+    notice.classList.remove("show");
+    notice.innerHTML = "";
+  }
+
+  // Meadow
+  const meadow = $("meadow");
+  meadow.innerHTML = "";
+  state.plots.forEach((plot, i) => {
+    const div = document.createElement("div");
+    if (!plot) {
+      div.className = "plot empty";
+      div.innerHTML = `<div class="big">🕳️</div><div class="fname">Empty bed</div><div class="fstat">click to plant ${FLOWERS[state.selectedSeed] ? FLOWERS[state.selectedSeed].name : ""}</div>`;
+    } else {
+      const f = FLOWERS[plot.flower];
+      const st = stageOf(plot);
+      const blooming = isBlooming(plot);
+      div.className = "plot" + (blooming ? " blooming" : "");
+      const pips = "●".repeat(plot.progress) + "○".repeat(Math.max(0, f.growDays - plot.progress));
+      const inSeason = f.season === season;
+      div.innerHTML =
+        (plot.watered ? `<span class="drop">💧</span>` : "") +
+        (plot.beeBoosted ? `<span class="badge">🐝</span>` : (inSeason ? `<span class="badge" title="In season — grows faster">⭐</span>` : "")) +
+        `<div class="big">${st.emoji}</div>` +
+        `<div class="fname">${f.name}</div>` +
+        `<div class="pips">${pips}</div>` +
+        `<div class="fstat">${blooming ? "In bloom — harvest!" : st.label + (plot.watered ? " · watered" : " · thirsty 💧")}</div>` +
+        `<div class="fstat">${f.emoji} loves ${f.season}</div>`;
+    }
+    div.addEventListener("click", () => onPlotClick(i));
+    meadow.appendChild(div);
+  });
+
+  // Shop
+  const shop = $("shop");
+  shop.innerHTML = "";
+  for (const id of FLOWER_IDS) {
+    const f = FLOWERS[id];
+    const card = document.createElement("div");
+    card.className = "card" + (state.selectedSeed === id ? " selected" : "");
+    card.innerHTML = `<div class="cname">${f.emoji} ${f.name} ${f.season === season ? "⭐" : ""}</div>
+      <div class="cinfo">Loves ${f.season} · grows in ${f.growDays} watered days · sells for 🪙${f.sellPrice}</div>
+      <div class="cprice">Seed: 🪙 ${f.seedCost}</div>`;
+    card.addEventListener("click", () => selectSeed(id));
+    shop.appendChild(card);
+  }
+
+  // Orders
+  const ordersEl = $("orders");
+  ordersEl.innerHTML = "";
+  for (const order of state.orders) {
+    const div = document.createElement("div");
+    div.className = "order";
+    const needs = Object.entries(order.items).map(([id, qty]) => {
+      const have = invCount(id);
+      return `<span class="${have >= qty ? "have" : "lack"}">${FLOWERS[id].emoji} ${FLOWERS[id].name} ${have}/${qty}</span>`;
+    }).join(" + ");
+    div.innerHTML = `<div class="who">🧺 ${order.customer} wants a bouquet:</div>
+      <div class="needs">${needs}</div>
+      <div class="reward">Pays 🪙 ${order.reward} · +${order.petals} 🌸 Petal Points</div>`;
+    const btn = document.createElement("button");
+    btn.textContent = canFulfill(order) ? "💐 Deliver bouquet" : "Not enough flowers yet";
+    btn.disabled = !canFulfill(order);
+    btn.addEventListener("click", () => fulfillOrder(order.id));
+    div.appendChild(btn);
+    ordersEl.appendChild(div);
+  }
+
+  // Inventory
+  const inv = $("inventory");
+  const ownedIds = FLOWER_IDS.filter(id => invCount(id) > 0);
+  if (ownedIds.length === 0) {
+    inv.innerHTML = `<div class="empty-note">No flowers picked yet — harvest a blooming flower from the meadow.</div>`;
+  } else {
+    inv.innerHTML = "";
+    for (const id of ownedIds) {
+      const f = FLOWERS[id];
+      const row = document.createElement("div");
+      row.className = "inv-row";
+      row.innerHTML = `<span>${f.emoji} <b>${f.name}</b> × ${invCount(id)} <span style="color:#b8860b">(🪙${f.sellPrice} each)</span></span>`;
+      const b1 = document.createElement("button"); b1.textContent = "Sell 1";
+      b1.addEventListener("click", () => sell(id, false));
+      const bAll = document.createElement("button"); bAll.textContent = "Sell all";
+      bAll.addEventListener("click", () => sell(id, true));
+      const wrap = document.createElement("span");
+      wrap.appendChild(b1); wrap.appendChild(document.createTextNode(" ")); wrap.appendChild(bAll);
+      row.appendChild(wrap);
+      inv.appendChild(row);
+    }
+  }
+
+  // Upgrades
+  const ups = $("upgrades");
+  ups.innerHTML = "";
+  for (const id of Object.keys(UPGRADES)) {
+    const up = UPGRADES[id];
+    const row = document.createElement("div");
+    row.className = "up-row";
+    if (state.upgrades[id]) {
+      row.innerHTML = `<span>${up.emoji} <b>${up.name}</b><br><span class="owned">✓ Owned</span></span>`;
+    } else {
+      row.innerHTML = `<span>${up.emoji} <b>${up.name}</b> — 🪙 ${up.cost}<br><span style="font-size:0.8rem;color:#7a4a63">${up.desc}</span></span>`;
+      const btn = document.createElement("button");
+      btn.textContent = "Buy";
+      btn.disabled = state.coins < up.cost;
+      btn.addEventListener("click", () => buyUpgrade(id));
+      row.appendChild(btn);
+    }
+    ups.appendChild(row);
+  }
+
+  // Water-all button state
+  $("btnWater").textContent = state.upgrades.goldencan ? "✨ Water All Beds (Golden Can)" : "💧 Water All Beds (needs Golden Can)";
+  $("btnWater").disabled = !state.upgrades.goldencan;
+
+  // Log
+  $("log").innerHTML = state.log.map(m => `<li>${m}</li>`).join("");
+}
+
+/* ---------- Harvest summary ---------- */
+function summaryHTML() {
+  const rows = FLOWER_IDS.filter(id => state.harvestStats[id] && state.harvestStats[id].harvested > 0)
+    .map(id => {
+      const f = FLOWERS[id], st = state.harvestStats[id];
+      return `<tr><td>${f.emoji} ${f.name}</td><td>${st.harvested}</td><td>${invCount(id)}</td><td>🪙 ${st.coinsEarned}</td></tr>`;
+    }).join("");
+  const totalHarvested = FLOWER_IDS.reduce((a, id) => a + (state.harvestStats[id] ? state.harvestStats[id].harvested : 0), 0);
+  const table = rows
+    ? `<table><tr><th>Flower</th><th>Harvested</th><th>In basket</th><th>Coins earned</th></tr>${rows}</table>`
+    : `<p class="empty-note">Nothing harvested yet — your summary will name every flower you pick.</p>`;
+  return table + `<div class="totals">
+    🌼 Total flowers harvested: <b>${totalHarvested}</b><br>
+    💐 Bouquet orders delivered: <b>${state.ordersCompleted}</b> (🪙 ${state.orderCoinsEarned} from orders)<br>
+    🪙 Total coins earned: <b>${state.totalCoinsEarned}</b> · Current balance: <b>${state.coins}</b><br>
+    🌸 Petal Points: <b>${state.petalPoints}</b> / ${PETAL_GOAL} ${state.goalReached ? "— 🏆 Bloom Master!" : ""}
+  </div>`;
+}
+function openSummary() { $("summaryBody").innerHTML = summaryHTML(); $("modalWrap").classList.add("show"); }
+function closeSummary() { $("modalWrap").classList.remove("show"); }
+
+/* ---------- Demo states (for screenshots) ---------- */
+function applyDemo(hash) {
+  if (hash === "#demo-garden") {
+    state.day = 6; // Summer, day 2 of the season
+    state.coins = 84;
+    state.petalPoints = 14;
+    state.upgrades.beehive = true;
+    state.selectedSeed = "sunflower";
+    state.plots = [
+      { flower: "sunflower", progress: 2, watered: true,  beeBoosted: true },
+      { flower: "daisy",     progress: 2, watered: false, beeBoosted: false }, // blooming
+      { flower: "daisy",     progress: 1, watered: false, beeBoosted: false },
+      { flower: "rose",      progress: 0, watered: true,  beeBoosted: false },
+      { flower: "sunflower", progress: 1, watered: true,  beeBoosted: false },
+      null,
+      { flower: "orchid",    progress: 0, watered: false, beeBoosted: false },
+      null
+    ];
+    state.inventory = { daisy: 1, tulip: 2 };
+    state.harvestStats = {
+      tulip: { harvested: 3, soldDirect: 1, coinsEarned: 14 },
+      daisy: { harvested: 1, soldDirect: 0, coinsEarned: 0 },
+      lavender: { harvested: 2, soldDirect: 2, coinsEarned: 36 }
+    };
+    state.totalCoinsEarned = 50;
+    state.orders = [
+      { id: 901, customer: "Aunt Rosa",    items: { daisy: 2, sunflower: 1 }, reward: 70, petals: 6 },
+      { id: 902, customer: "Chef Mario",   items: { tulip: 2 },               reward: 45, petals: 5 },
+      { id: 903, customer: "Miss Lily",    items: { rose: 1, daisy: 1 },      reward: 56, petals: 5 }
+    ];
+    orderSeq = 903;
+    state.log = [
+      "🐝 Bees visited the Sunflower overnight — it grew faster!",
+      "💧 Watered the Sunflower.",
+      "🌱 Planted a Rose seed — planted early, it will thrive in Autumn.",
+      "✂️ Harvested a Daisy 🌼 (+3 Petal Points, in-season bonus!).",
+      "☀️ Day 6 dawns in Summer. Water your flowers!"
+    ];
+  } else if (hash === "#demo-harvest") {
+    state.day = 7; // Summer
+    state.coins = 152;
+    state.petalPoints = 22;
+    state.upgrades.beehive = true;
+    state.upgrades.goldencan = true;
+    state.selectedSeed = "daisy";
+    state.plots = [
+      { flower: "sunflower", progress: 3, watered: false, beeBoosted: false }, // blooming
+      { flower: "daisy",     progress: 1, watered: true,  beeBoosted: false },
+      null,
+      { flower: "sunflower", progress: 2, watered: true,  beeBoosted: true },
+      null,
+      { flower: "daisy",     progress: 0, watered: false, beeBoosted: false },
+      null, null
+    ];
+    state.inventory = { tulip: 1, daisy: 2, sunflower: 1 };
+    state.harvestStats = {
+      tulip:     { harvested: 4, soldDirect: 3, coinsEarned: 42 },
+      lavender:  { harvested: 2, soldDirect: 2, coinsEarned: 36 },
+      daisy:     { harvested: 5, soldDirect: 3, coinsEarned: 33 },
+      sunflower: { harvested: 2, soldDirect: 1, coinsEarned: 22 }
+    };
+    state.ordersCompleted = 2;
+    state.orderCoinsEarned = 121;
+    state.totalCoinsEarned = 254;
+    state.orders = [
+      { id: 951, customer: "Baker Ana",     items: { daisy: 2, tulip: 1 }, reward: 58, petals: 6 },
+      { id: 952, customer: "Professor Elm", items: { sunflower: 2 },       reward: 70, petals: 5 },
+      { id: 953, customer: "Sister Noor",   items: { rose: 1 },            reward: 38, petals: 4 }
+    ];
+    orderSeq = 953;
+    state.log = [
+      "💐 Bouquet delivered to Chef Mario! +70 coins, +6 Petal Points.",
+      "✂️ Harvested a Sunflower 🌻 (+3 Petal Points, in-season bonus!).",
+      "🪙 Sold 3 × Daisy for 33 coins.",
+      "☀️ Day 7 dawns in Summer. Water your flowers!"
+    ];
+    openSummary();
+  } else if (hash === "#demo-season") {
+    state.day = 9; // first day of Autumn
+    state.coins = 97;
+    state.petalPoints = 18;
+    state.upgrades.beehive = true;
+    state.selectedSeed = "rose";
+    state.seasonNotice = { season: "Autumn", pulled: ["Sunflower", "Daisy"], planted: "Rose" };
+    state.plots = [
+      { flower: "rose",  progress: 0, watered: true,  beeBoosted: false }, // the replacement, planted for Autumn
+      null, // Sunflower was pulled from here
+      { flower: "rose",  progress: 1, watered: false, beeBoosted: false }, // planted in Summer, survives: Autumn is its season
+      null, // Daisy was pulled from here
+      { flower: "orchid", progress: 0, watered: false, beeBoosted: false },
+      null, null, null
+    ];
+    state.inventory = { sunflower: 2, daisy: 1 };
+    state.harvestStats = {
+      tulip:     { harvested: 3, soldDirect: 3, coinsEarned: 42 },
+      daisy:     { harvested: 4, soldDirect: 3, coinsEarned: 33 },
+      sunflower: { harvested: 3, soldDirect: 1, coinsEarned: 22 }
+    };
+    state.totalCoinsEarned = 97;
+    state.orders = [
+      { id: 971, customer: "Miss Lily",  items: { rose: 2 },              reward: 77, petals: 5 },
+      { id: 972, customer: "Old Mr. Pine", items: { rose: 1, orchid: 1 }, reward: 93, petals: 5 },
+      { id: 973, customer: "Aunt Rosa",  items: { daisy: 1 },             reward: 18, petals: 4 }
+    ];
+    orderSeq = 973;
+    state.log = [
+      "🌱 Planted a Rose as the replacement — it loves Autumn!",
+      "🍂 Season change: pulled out-of-season Sunflower, Daisy — plant Autumn flowers instead!",
+      "🍂 Autumn has arrived in Bloom Valley!",
+      "✂️ Harvested a Sunflower 🌻 just before the season turned (+2 Petal Points)."
+    ];
+    showBanner("🍂 Autumn has arrived in Bloom Valley!");
+  }
+}
+
+/* ---------- Wire up ---------- */
+$("btnDay").addEventListener("click", nextDay);
+$("btnWater").addEventListener("click", () => {
+  if (!state.upgrades.goldencan) { logMsg("✨ The Water All Beds button needs the Golden Watering Can upgrade first."); render(); return; }
+  waterAll();
+});
+$("btnSummary").addEventListener("click", openSummary);
+$("btnCloseSummary").addEventListener("click", closeSummary);
+$("modalWrap").addEventListener("click", e => { if (e.target === $("modalWrap")) closeSummary(); });
+
+ensureOrders();
+logMsg("🌸 Welcome to Bloom Valley! Plant a Tulip, water it, and watch Spring do its work.");
+applyDemo(location.hash);
+render();
+if (location.hash === "#demo-harvest") openSummary();
+if (location.hash === "#demo-season") showBanner("🍂 Autumn has arrived in Bloom Valley!");
+
+/* Exposed for headless tests */
+window.BV = {
+  get state() { return state; },
+  FLOWERS, SEASONS, UPGRADES, seasonOf, phaseOf,
+  plant, water, waterAll, nextDay, harvest, sell, fulfillOrder, buyUpgrade, selectSeed,
+  canFulfill, isBlooming, summaryHTML
+};
+</script>
+</body>
+</html>
